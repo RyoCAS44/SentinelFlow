@@ -1,0 +1,99 @@
+# ============================================================
+# SentinelFlow - Git ignore rules
+# ============================================================
+
+# --------------------
+# Secrets / credentials
+# --------------------
+.env
+.env.*
+*.env
+
+*password*
+*secret*
+*credentials*
+
+# --------------------
+# PKI / private keys
+# --------------------
+*.key
+*.key.pem
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+pki/root/
+pki/intermediate/private/
+pki/**/private/
+
+# Certificates generated locally
+*.crt
+*.cer
+*.cert.pem
+*.fullchain.pem
+
+# --------------------
+# Elastic persistent data
+# --------------------
+elasticsearch-data/
+kibana-data/
+
+data/elasticsearch/
+data/kibana/
+
+# --------------------
+# Network captures
+# --------------------
+*.pcap
+*.pcapng
+*.cap
+
+# --------------------
+# Logs
+# --------------------
+*.log
+logs/
+
+# --------------------
+# Datasets
+# --------------------
+data/raw/
+data/private/
+datasets/raw/
+datasets/private/
+
+# --------------------
+# Machine learning
+# --------------------
+ml/models/*.pkl
+ml/models/*.joblib
+ml/models/*.onnx
+
+# Large notebook checkpoints
+.ipynb_checkpoints/
+
+# --------------------
+# Python
+# --------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# --------------------
+# OS / editor
+# --------------------
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# --------------------
+# Temporary files
+# --------------------
+*.tmp
+*.bak
+*.swp
+*~

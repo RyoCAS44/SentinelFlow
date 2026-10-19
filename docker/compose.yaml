@@ -1,0 +1,77 @@
+name: sentinelflow
+
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.4
+    container_name: sentinelflow-elasticsearch
+
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "true"
+      xpack.security.autoconfiguration.enabled: "false"
+      xpack.security.enrollment.enabled: "false"
+
+      ES_JAVA_OPTS: "-Xms1g -Xmx1g"
+
+      xpack.security.http.ssl.enabled: "true"
+      xpack.security.http.ssl.key: /usr/share/elasticsearch/config/certs/elasticsearch.key.pem
+      xpack.security.http.ssl.certificate: /usr/share/elasticsearch/config/certs/elasticsearch.fullchain.pem
+      xpack.security.http.ssl.certificate_authorities: /usr/share/elasticsearch/config/certs/root-ca.cert.pem
+
+      xpack.security.transport.ssl.enabled: "true"
+      xpack.security.transport.ssl.verification_mode: certificate
+      xpack.security.transport.ssl.key: /usr/share/elasticsearch/config/certs/elasticsearch.key.pem
+      xpack.security.transport.ssl.certificate: /usr/share/elasticsearch/config/certs/elasticsearch.fullchain.pem
+      xpack.security.transport.ssl.certificate_authorities: /usr/share/elasticsearch/config/certs/root-ca.cert.pem
+
+    ports:
+      - "127.0.0.1:9200:9200"
+
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+      - ./certs/elasticsearch:/usr/share/elasticsearch/config/certs:ro
+
+    mem_limit: 2g
+    restart: unless-stopped
+
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "curl --silent --cacert /usr/share/elasticsearch/config/certs/root-ca.cert.pem https://localhost:9200/ >/dev/null || exit 1"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 45s
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:9.5.4
+    container_name: sentinelflow-kibana
+
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
+    environment:
+      ELASTICSEARCH_HOSTS: https://elasticsearch:9200
+      ELASTICSEARCH_SSL_CERTIFICATEAUTHORITIES: /usr/share/kibana/config/certs/root-ca.cert.pem
+
+      SERVER_SSL_ENABLED: "true"
+      SERVER_SSL_CERTIFICATE: /usr/share/kibana/config/certs/kibana.fullchain.pem
+      SERVER_SSL_KEY: /usr/share/kibana/config/certs/kibana.key.pem
+
+    ports:
+      - "127.0.0.1:5601:5601"
+
+    volumes:
+      - kibana-data:/usr/share/kibana/data
+      - ./certs/kibana:/usr/share/kibana/config/certs:ro
+      - ./config/kibana/kibana.keystore:/usr/share/kibana/config/kibana.keystore:ro
+
+    mem_limit: 1536m
+    restart: unless-stopped
+
+volumes:
+  elasticsearch-data:
+  kibana-data:

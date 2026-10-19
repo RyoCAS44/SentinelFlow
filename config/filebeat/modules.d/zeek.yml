@@ -1,0 +1,56 @@
+# Module: zeek
+# Docs: https://www.elastic.co/guide/en/beats/filebeat/main/filebeat-module-zeek.html
+- module: zeek
+  capture_loss:
+    enabled: true
+    var.paths:
+      - /opt/zeek/logs/current/capture_loss.log
+
+  connection:
+    enabled: true
+    var.paths:
+      - /opt/zeek/logs/current/conn.log
+
+  dns:
+    enabled: true
+    var.paths:
+      - /opt/zeek/logs/current/dns.log
+
+  files:
+    enabled: true
+    var.paths:
+      - /opt/zeek/logs/current/files.log
+
+  notice:
+    enabled: true
+    var.paths:
+      - /opt/zeek/logs/current/notice.log
+
+  ntp:
+    enabled: true
+    var.paths:
+      - /opt/zeek/logs/current/ntp.log
+
+  ssh:
+    enabled: true
+    var.paths:
+      - /opt/zeek/logs/current/ssh.log
+
+  ssl:
+    enabled: true
+    var.paths:
+      - /opt/zeek/logs/current/ssl.log
+
+  stats:
+    enabled: true
+    var.paths:
+      - /opt/zeek/logs/current/stats.log
+
+  x509:
+    enabled: true
+    var.paths:
+      - /opt/zeek/logs/current/x509.log
+
+    # Set custom paths for the log files. If left empty,
+    # Filebeat will choose the paths depending on your OS.
+    #var.paths:
