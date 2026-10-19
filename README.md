@@ -39,28 +39,28 @@ Network Traffic
 
 ## Current status
 
-* Real network capture
-* Zeek deployment
-* Suricata deployment
-* JSON telemetry
-* Filebeat ingestion
-* Elasticsearch
-* Kibana
-* TLS 1.3
-* Private PKI
-* Zeek ingest pipelines
-* Suricata ingest pipelines
-* Kibana dashboards
-* Zeek connection and DNS telemetry validated
-* Community ID preserved
-* Zeek/Suricata cross-sensor correlation
-* Traffic baseline
-* Feature engineering
-* Machine-learning anomaly detector
-* Detection evaluation
-* Custom dashboards
-* Reproducible deployment
-* Final technical documentation
+- [x] Real network capture
+- [x] Zeek deployment
+- [x] Suricata deployment
+- [x] JSON telemetry
+- [x] Filebeat ingestion
+- [x] Elasticsearch
+- [x] Kibana
+- [x] TLS 1.3
+- [x] Private PKI
+- [x] Zeek ingest pipelines
+- [x] Suricata ingest pipelines
+- [x] Kibana dashboards
+- [x] Zeek connection and DNS telemetry validated
+- [x] Community ID preserved
+- [x] Zeek/Suricata cross-sensor correlation
+- [ ] Traffic baseline
+- [ ] Feature engineering
+- [ ] Machine-learning anomaly detector
+- [ ] Detection evaluation
+- [ ] Custom dashboards
+- [ ] Reproducible deployment
+- [ ] Final technical documentation
 
 ## Security
 
@@ -100,8 +100,8 @@ Network traffic
          Kibana
 ```
 
-The next development stage focuses on cross-sensor correlation,
-traffic baselining and behavioural anomaly detection.
+The next development stage focuses on traffic baselining,
+feature engineering and behavioural anomaly detection.
 
 ## License
 
