@@ -107,3 +107,7 @@ sample-data/analysis/
 
 # Local prepared ML datasets
 sample-data/prepared/
+
+# Locally trained ML models
+ml/models/*
+!ml/models/.gitkeep
