@@ -89,7 +89,8 @@ def parse_args():
         help=(
             "Explicit monitored host. "
             "Can be specified multiple times. "
-            "If omitted, hosts are discovered from telemetry."
+            "If supplied, feature generation is restricted "
+            "to these hosts."
         ),
     )
 
@@ -104,7 +105,11 @@ def parse_timestamp(value):
 
 
 def floor_window(timestamp, minutes):
-    minute = (timestamp.minute // minutes) * minutes
+    minute = (
+        timestamp.minute
+        // minutes
+        * minutes
+    )
 
     return timestamp.replace(
         minute=minute,
@@ -113,10 +118,18 @@ def floor_window(timestamp, minutes):
     )
 
 
-def new_features(window_start, window_end, host_ip):
+def new_features(
+    window_start,
+    window_end,
+    host_ip,
+):
     return {
-        "window_start": window_start.isoformat(),
-        "window_end": window_end.isoformat(),
+        "window_start": (
+            window_start.isoformat()
+        ),
+        "window_end": (
+            window_end.isoformat()
+        ),
         "host_ip": host_ip,
 
         "zeek_observed": 0,
@@ -127,8 +140,10 @@ def new_features(window_start, window_end, host_ip):
 
         "bytes_sent": 0,
         "bytes_received": 0,
+
         "packets_sent": 0,
         "packets_received": 0,
+
         "total_bytes": 0,
         "total_packets": 0,
 
@@ -165,8 +180,11 @@ def get_window(
         window_minutes,
     )
 
-    window_end = window_start + timedelta(
-        minutes=window_minutes
+    window_end = (
+        window_start
+        + timedelta(
+            minutes=window_minutes
+        )
     )
 
     key = (
@@ -184,6 +202,51 @@ def get_window(
     return features[key]
 
 
+def parse_excluded_ips(values):
+    excluded = set()
+
+    for value in values:
+        excluded.add(
+            ipaddress.ip_address(
+                value
+            )
+        )
+
+    return excluded
+
+
+def parse_explicit_hosts(
+    values,
+    network,
+    excluded_ips,
+):
+    hosts = set()
+
+    for value in values:
+        address = ipaddress.ip_address(
+            value
+        )
+
+        if address not in network:
+            raise ValueError(
+                f"Explicit host {address} "
+                f"is outside monitored network "
+                f"{network}."
+            )
+
+        if address in excluded_ips:
+            raise ValueError(
+                f"Explicit host {address} "
+                "is also configured as excluded."
+            )
+
+        hosts.add(
+            str(address)
+        )
+
+    return hosts
+
+
 def is_monitored(
     ip,
     network,
@@ -193,7 +256,10 @@ def is_monitored(
         return False
 
     try:
-        address = ipaddress.ip_address(ip)
+        address = (
+            ipaddress.ip_address(ip)
+        )
+
     except ValueError:
         return False
 
@@ -203,14 +269,41 @@ def is_monitored(
     )
 
 
+def is_target_host(
+    ip,
+    monitored_network,
+    excluded_ips,
+    target_hosts,
+):
+    if not is_monitored(
+        ip,
+        monitored_network,
+        excluded_ips,
+    ):
+        return False
+
+    return ip in target_hosts
+
+
 def add_connection_features(
     row,
     event,
     host_is_source,
 ):
-    source = event.get("source", {})
-    destination = event.get("destination", {})
-    network = event.get("network", {})
+    source = event.get(
+        "source",
+        {},
+    )
+
+    destination = event.get(
+        "destination",
+        {},
+    )
+
+    network = event.get(
+        "network",
+        {},
+    )
 
     zeek = (
         event
@@ -218,33 +311,77 @@ def add_connection_features(
         .get("connection", {})
     )
 
-    source_bytes = source.get("bytes") or 0
-    destination_bytes = destination.get("bytes") or 0
+    source_bytes = (
+        source.get("bytes")
+        or 0
+    )
 
-    source_packets = source.get("packets") or 0
-    destination_packets = destination.get("packets") or 0
+    destination_bytes = (
+        destination.get("bytes")
+        or 0
+    )
+
+    source_packets = (
+        source.get("packets")
+        or 0
+    )
+
+    destination_packets = (
+        destination.get("packets")
+        or 0
+    )
 
     row["flows"] += 1
 
     if host_is_source:
-        row["bytes_sent"] += source_bytes
-        row["bytes_received"] += destination_bytes
+        row["bytes_sent"] += (
+            source_bytes
+        )
 
-        row["packets_sent"] += source_packets
-        row["packets_received"] += destination_packets
+        row["bytes_received"] += (
+            destination_bytes
+        )
 
-        peer_ip = destination.get("ip")
-        peer_port = destination.get("port")
+        row["packets_sent"] += (
+            source_packets
+        )
+
+        row["packets_received"] += (
+            destination_packets
+        )
+
+        peer_ip = (
+            destination.get("ip")
+        )
+
+        peer_port = (
+            destination.get("port")
+        )
 
     else:
-        row["bytes_sent"] += destination_bytes
-        row["bytes_received"] += source_bytes
+        row["bytes_sent"] += (
+            destination_bytes
+        )
 
-        row["packets_sent"] += destination_packets
-        row["packets_received"] += source_packets
+        row["bytes_received"] += (
+            source_bytes
+        )
 
-        peer_ip = source.get("ip")
-        peer_port = source.get("port")
+        row["packets_sent"] += (
+            destination_packets
+        )
+
+        row["packets_received"] += (
+            source_packets
+        )
+
+        peer_ip = (
+            source.get("ip")
+        )
+
+        peer_port = (
+            source.get("port")
+        )
 
     row["total_bytes"] += (
         source_bytes
@@ -257,27 +394,47 @@ def add_connection_features(
     )
 
     if peer_ip:
-        row["unique_destinations"].add(peer_ip)
+        row[
+            "unique_destinations"
+        ].add(
+            peer_ip
+        )
 
     if peer_port is not None:
-        row["unique_peer_ports"].add(peer_port)
+        row[
+            "unique_peer_ports"
+        ].add(
+            peer_port
+        )
 
-    transport = network.get("transport")
+    transport = (
+        network.get("transport")
+    )
 
     if transport:
-        row["unique_protocols"].add(transport)
+        row[
+            "unique_protocols"
+        ].add(
+            transport
+        )
 
         if transport == "tcp":
-            row["tcp_flows"] += 1
+            row[
+                "tcp_flows"
+            ] += 1
 
         elif transport == "udp":
-            row["udp_flows"] += 1
+            row[
+                "udp_flows"
+            ] += 1
 
         elif transport in {
             "icmp",
             "ipv6-icmp",
         }:
-            row["icmp_flows"] += 1
+            row[
+                "icmp_flows"
+            ] += 1
 
     duration_ns = (
         event
@@ -291,41 +448,75 @@ def add_connection_features(
             / 1_000_000_000
         )
 
-        row["flow_duration_sum"] += (
-            duration_seconds
-        )
+        row[
+            "flow_duration_sum"
+        ] += duration_seconds
 
-        row["max_flow_duration"] = max(
-            row["max_flow_duration"],
+        row[
+            "max_flow_duration"
+        ] = max(
+            row[
+                "max_flow_duration"
+            ],
             duration_seconds,
         )
 
-    state = zeek.get("state")
+    state = zeek.get(
+        "state"
+    )
 
-    if state in FAILED_CONNECTION_STATES:
-        row["failed_connections"] += 1
+    if (
+        state
+        in FAILED_CONNECTION_STATES
+    ):
+        row[
+            "failed_connections"
+        ] += 1
 
 
 def add_dns_features(
     row,
     event,
 ):
-    dns = event.get("dns", {})
+    dns = event.get(
+        "dns",
+        {},
+    )
 
-    row["dns_queries"] += 1
+    row[
+        "dns_queries"
+    ] += 1
 
-    question = dns.get("question")
+    question = dns.get(
+        "question"
+    )
 
     domain = None
 
-    if isinstance(question, dict):
-        domain = question.get("name")
+    if isinstance(
+        question,
+        dict,
+    ):
+        domain = question.get(
+            "name"
+        )
 
     if domain:
-        row["dns_unique_domains"].add(domain)
+        row[
+            "dns_unique_domains"
+        ].add(
+            domain
+        )
 
-    if dns.get("response_code") == "NXDOMAIN":
-        row["dns_nxdomain"] += 1
+    if (
+        dns.get(
+            "response_code"
+        )
+        == "NXDOMAIN"
+    ):
+        row[
+            "dns_nxdomain"
+        ] += 1
 
 
 def add_suricata_features(
@@ -338,12 +529,19 @@ def add_suricata_features(
         .get("eve", {})
     )
 
-    alert = eve.get("alert")
+    alert = eve.get(
+        "alert"
+    )
 
-    if not isinstance(alert, dict):
+    if not isinstance(
+        alert,
+        dict,
+    ):
         return
 
-    row["suricata_alerts"] += 1
+    row[
+        "suricata_alerts"
+    ] += 1
 
     severity = alert.get(
         "signature_severity"
@@ -372,7 +570,9 @@ def mark_zeek_observed(
             window_minutes,
         )
 
-        row["zeek_observed"] = 1
+        row[
+            "zeek_observed"
+        ] = 1
 
 
 def mark_suricata_observed(
@@ -389,17 +589,12 @@ def mark_suricata_observed(
             window_minutes,
         )
 
-        row["suricata_observed"] = 1
+        row[
+            "suricata_observed"
+        ] = 1
 
 
-def load_events(
-    path,
-    monitored_network,
-    excluded_ips,
-    window_minutes,
-):
-    features = {}
-    discovered_hosts = set()
+def load_raw_events(path):
     events = []
 
     with open(
@@ -408,58 +603,94 @@ def load_events(
         encoding="utf-8",
     ) as fh:
 
-        for line_number, line in enumerate(
+        for (
+            line_number,
+            line,
+        ) in enumerate(
             fh,
             start=1,
         ):
-            line = line.strip()
+            line = (
+                line.strip()
+            )
 
             if not line:
                 continue
 
             try:
-                event = json.loads(line)
+                event = (
+                    json.loads(line)
+                )
 
             except json.JSONDecodeError as exc:
                 raise ValueError(
-                    f"Invalid JSON at line "
+                    "Invalid JSON at line "
                     f"{line_number}: {exc}"
                 ) from exc
 
-            events.append(event)
-
-            source_ip = (
+            events.append(
                 event
-                .get("source", {})
-                .get("ip")
             )
 
-            destination_ip = (
-                event
-                .get("destination", {})
-                .get("ip")
-            )
+    return events
 
-            if is_monitored(
-                source_ip,
-                monitored_network,
-                excluded_ips,
-            ):
-                discovered_hosts.add(
-                    source_ip
-                )
 
-            if is_monitored(
-                destination_ip,
-                monitored_network,
-                excluded_ips,
-            ):
-                discovered_hosts.add(
-                    destination_ip
-                )
+def discover_hosts(
+    events,
+    monitored_network,
+    excluded_ips,
+):
+    hosts = set()
 
     for event in events:
-        timestamp_raw = event.get("@timestamp")
+        source_ip = (
+            event
+            .get("source", {})
+            .get("ip")
+        )
+
+        destination_ip = (
+            event
+            .get("destination", {})
+            .get("ip")
+        )
+
+        if is_monitored(
+            source_ip,
+            monitored_network,
+            excluded_ips,
+        ):
+            hosts.add(
+                source_ip
+            )
+
+        if is_monitored(
+            destination_ip,
+            monitored_network,
+            excluded_ips,
+        ):
+            hosts.add(
+                destination_ip
+            )
+
+    return hosts
+
+
+def process_events(
+    events,
+    monitored_network,
+    excluded_ips,
+    target_hosts,
+    window_minutes,
+):
+    features = {}
+
+    for event in events:
+        timestamp_raw = (
+            event.get(
+                "@timestamp"
+            )
+        )
 
         if not timestamp_raw:
             continue
@@ -486,37 +717,49 @@ def load_events(
             .get("ip")
         )
 
-        source_monitored = is_monitored(
+        source_target = is_target_host(
             source_ip,
             monitored_network,
             excluded_ips,
+            target_hosts,
         )
 
-        destination_monitored = is_monitored(
-            destination_ip,
-            monitored_network,
-            excluded_ips,
+        destination_target = (
+            is_target_host(
+                destination_ip,
+                monitored_network,
+                excluded_ips,
+                target_hosts,
+            )
         )
 
-        if dataset in ZEEK_OBSERVABILITY_DATASETS:
+        if (
+            dataset
+            in ZEEK_OBSERVABILITY_DATASETS
+        ):
             mark_zeek_observed(
                 features,
                 timestamp,
-                discovered_hosts,
+                target_hosts,
                 window_minutes,
             )
 
-        if dataset == "suricata.eve":
+        if (
+            dataset
+            == "suricata.eve"
+        ):
             mark_suricata_observed(
                 features,
                 timestamp,
-                discovered_hosts,
+                target_hosts,
                 window_minutes,
             )
 
-        if dataset == "zeek.connection":
-
-            if source_monitored:
+        if (
+            dataset
+            == "zeek.connection"
+        ):
+            if source_target:
                 row = get_window(
                     features,
                     timestamp,
@@ -531,7 +774,7 @@ def load_events(
                 )
 
             if (
-                destination_monitored
+                destination_target
                 and destination_ip
                 != source_ip
             ):
@@ -549,8 +792,7 @@ def load_events(
                 )
 
         elif dataset == "zeek.dns":
-
-            if source_monitored:
+            if source_target:
                 row = get_window(
                     features,
                     timestamp,
@@ -564,29 +806,31 @@ def load_events(
                 )
 
         elif dataset == "suricata.eve":
-
             eve = (
                 event
                 .get("suricata", {})
                 .get("eve", {})
             )
 
-            if eve.get("event_type") != "alert":
+            if (
+                eve.get("event_type")
+                != "alert"
+            ):
                 continue
 
-            monitored_hosts = set()
+            affected_hosts = set()
 
-            if source_monitored:
-                monitored_hosts.add(
+            if source_target:
+                affected_hosts.add(
                     source_ip
                 )
 
-            if destination_monitored:
-                monitored_hosts.add(
+            if destination_target:
+                affected_hosts.add(
                     destination_ip
                 )
 
-            for host_ip in monitored_hosts:
+            for host_ip in affected_hosts:
                 row = get_window(
                     features,
                     timestamp,
@@ -599,7 +843,7 @@ def load_events(
                     event,
                 )
 
-    return features, discovered_hosts
+    return features
 
 
 def fill_empty_windows(
@@ -615,8 +859,11 @@ def fill_empty_windows(
     )
 
     while current < end:
-        window_end = current + timedelta(
-            minutes=window_minutes
+        window_end = (
+            current
+            + timedelta(
+                minutes=window_minutes
+            )
         )
 
         for host_ip in hosts:
@@ -626,7 +873,9 @@ def fill_empty_windows(
             )
 
             if key not in features:
-                features[key] = new_features(
+                features[
+                    key
+                ] = new_features(
                     current,
                     window_end,
                     host_ip,
@@ -637,63 +886,110 @@ def fill_empty_windows(
 
 def finalize_row(row):
     flows = row["flows"]
-    dns_queries = row["dns_queries"]
 
-    output = dict(row)
+    dns_queries = (
+        row["dns_queries"]
+    )
 
-    output["training_eligible"] = (
+    output = dict(
+        row
+    )
+
+    output[
+        "training_eligible"
+    ] = (
         1
-        if row["zeek_observed"] == 1
+        if row[
+            "zeek_observed"
+        ] == 1
         else 0
     )
 
-    output["unique_destinations"] = len(
-        row["unique_destinations"]
+    output[
+        "unique_destinations"
+    ] = len(
+        row[
+            "unique_destinations"
+        ]
     )
 
-    output["unique_peer_ports"] = len(
-        row["unique_peer_ports"]
+    output[
+        "unique_peer_ports"
+    ] = len(
+        row[
+            "unique_peer_ports"
+        ]
     )
 
-    output["unique_protocols"] = len(
-        row["unique_protocols"]
+    output[
+        "unique_protocols"
+    ] = len(
+        row[
+            "unique_protocols"
+        ]
     )
 
-    output["dns_unique_domains"] = len(
-        row["dns_unique_domains"]
+    output[
+        "dns_unique_domains"
+    ] = len(
+        row[
+            "dns_unique_domains"
+        ]
     )
 
-    output["avg_flow_duration"] = (
-        row["flow_duration_sum"] / flows
+    output[
+        "avg_flow_duration"
+    ] = (
+        row[
+            "flow_duration_sum"
+        ] / flows
         if flows
         else 0.0
     )
 
-    output["failed_connection_ratio"] = (
-        row["failed_connections"] / flows
+    output[
+        "failed_connection_ratio"
+    ] = (
+        row[
+            "failed_connections"
+        ] / flows
         if flows
         else 0.0
     )
 
-    output["tcp_ratio"] = (
-        row["tcp_flows"] / flows
+    output[
+        "tcp_ratio"
+    ] = (
+        row[
+            "tcp_flows"
+        ] / flows
         if flows
         else 0.0
     )
 
-    output["udp_ratio"] = (
-        row["udp_flows"] / flows
+    output[
+        "udp_ratio"
+    ] = (
+        row[
+            "udp_flows"
+        ] / flows
         if flows
         else 0.0
     )
 
-    output["dns_nxdomain_ratio"] = (
-        row["dns_nxdomain"] / dns_queries
+    output[
+        "dns_nxdomain_ratio"
+    ] = (
+        row[
+            "dns_nxdomain"
+        ] / dns_queries
         if dns_queries
         else 0.0
     )
 
-    del output["flow_duration_sum"]
+    del output[
+        "flow_duration_sum"
+    ]
 
     return output
 
@@ -715,7 +1011,8 @@ def write_csv(
 
     if not rows:
         raise RuntimeError(
-            "No feature rows were generated."
+            "No feature rows "
+            "were generated."
         )
 
     fieldnames = list(
@@ -735,7 +1032,9 @@ def write_csv(
         )
 
         writer.writeheader()
-        writer.writerows(rows)
+        writer.writerows(
+            rows
+        )
 
     return len(rows)
 
@@ -745,7 +1044,8 @@ def main():
 
     if args.window_minutes <= 0:
         raise ValueError(
-            "--window-minutes must be greater than zero."
+            "--window-minutes must "
+            "be greater than zero."
         )
 
     start = parse_timestamp(
@@ -758,51 +1058,70 @@ def main():
 
     if start >= end:
         raise ValueError(
-            "--start must be earlier than --end."
+            "--start must be "
+            "earlier than --end."
         )
 
-    network = ipaddress.ip_network(
-        args.network,
-        strict=False,
+    network = (
+        ipaddress.ip_network(
+            args.network,
+            strict=False,
+        )
     )
 
-    excluded_ips = {
-        ipaddress.ip_address(ip)
-        for ip in args.exclude_ip
-    }
+    excluded_ips = (
+        parse_excluded_ips(
+            args.exclude_ip
+        )
+    )
 
-    features, discovered_hosts = load_events(
-        args.input,
+    explicit_hosts = (
+        parse_explicit_hosts(
+            args.host,
+            network,
+            excluded_ips,
+        )
+    )
+
+    events = load_raw_events(
+        args.input
+    )
+
+    discovered_hosts = (
+        discover_hosts(
+            events,
+            network,
+            excluded_ips,
+        )
+    )
+
+    if explicit_hosts:
+        target_hosts = (
+            explicit_hosts
+        )
+
+    else:
+        target_hosts = (
+            discovered_hosts
+        )
+
+    if not target_hosts:
+        raise RuntimeError(
+            "No monitored hosts "
+            "were found."
+        )
+
+    features = process_events(
+        events,
         network,
         excluded_ips,
+        target_hosts,
         args.window_minutes,
     )
 
-    if args.host:
-        hosts = {
-            str(
-                ipaddress.ip_address(ip)
-            )
-            for ip in args.host
-            if (
-                ipaddress.ip_address(ip)
-                in network
-                and ipaddress.ip_address(ip)
-                not in excluded_ips
-            )
-        }
-
-    else:
-        hosts = discovered_hosts
-
-    if not hosts:
-        raise RuntimeError(
-            "No monitored hosts were found."
-        )
-
     fill_empty_windows(
         features,
-        hosts,
+        target_hosts,
         start,
         end,
         args.window_minutes,
@@ -814,22 +1133,27 @@ def main():
     )
 
     print(
-        f"Generated {count} feature rows"
+        f"Generated {count} "
+        "feature rows"
     )
 
     print(
-        f"Window size: "
-        f"{args.window_minutes} minutes"
+        "Window size: "
+        f"{args.window_minutes} "
+        "minutes"
     )
 
     print(
-        f"Monitored network: {network}"
+        f"Monitored network: "
+        f"{network}"
     )
 
     print(
         "Monitored hosts: "
         + ", ".join(
-            sorted(hosts)
+            sorted(
+                target_hosts
+            )
         )
     )
 
@@ -840,7 +1164,9 @@ def main():
                 str(ip)
                 for ip in sorted(
                     excluded_ips,
-                    key=lambda value: int(value),
+                    key=lambda value: (
+                        int(value)
+                    ),
                 )
             )
         )
