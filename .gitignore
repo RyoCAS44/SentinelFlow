@@ -111,3 +111,6 @@ sample-data/prepared/
 # Locally trained ML models
 ml/models/*
 !ml/models/.gitkeep
+
+# Local anomaly scoring outputs
+sample-data/scores/
