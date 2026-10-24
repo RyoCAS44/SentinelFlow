@@ -101,3 +101,9 @@ Thumbs.db
 # Local telemetry datasets
 sample-data/raw/
 sample-data/processed/
+
+# Local ML analysis outputs
+sample-data/analysis/
+
+# Local prepared ML datasets
+sample-data/prepared/
