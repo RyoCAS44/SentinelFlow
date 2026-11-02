@@ -6,6 +6,7 @@ set -euo pipefail
 DEFAULT_NETWORK="192.168.50.0/24"
 DEFAULT_WINDOW_MINUTES="5"
 DEFAULT_TOP_K="5"
+DEFAULT_DATA_STREAM="sentinelflow-detections"
 
 START=""
 END=""
@@ -17,6 +18,7 @@ OUTPUT_DIR=""
 NETWORK="${DEFAULT_NETWORK}"
 WINDOW_MINUTES="${DEFAULT_WINDOW_MINUTES}"
 TOP_K="${DEFAULT_TOP_K}"
+DATA_STREAM="${DEFAULT_DATA_STREAM}"
 
 EXCLUDED_IPS=()
 
@@ -67,6 +69,10 @@ Options:
       in each anomaly explanation.
       Default: 5
 
+  --data-stream <name>
+      Elasticsearch destination data stream.
+      Default: sentinelflow-detections
+
   --output-dir <directory>
       Base directory for generated inference data.
       Default: <repository>/sample-data
@@ -76,10 +82,10 @@ Options:
 
 Environment:
   SENTINELFLOW_ES_USERNAME
-      Elasticsearch username.
+      Elasticsearch runtime username.
 
   SENTINELFLOW_ES_PASSWORD
-      Elasticsearch password.
+      Elasticsearch runtime password.
 
 Example:
   ./scripts/setup/run-inference-pipeline.sh \
@@ -176,6 +182,14 @@ while [[ $# -gt 0 ]]; do
             shift 2
             ;;
 
+        --data-stream)
+            [[ $# -ge 2 ]] || \
+                die "--data-stream requires a value"
+
+            DATA_STREAM="$2"
+            shift 2
+            ;;
+
         --output-dir)
             [[ $# -ge 2 ]] || \
                 die "--output-dir requires a value"
@@ -250,6 +264,7 @@ BASELINE_SCRIPT="${REPO_ROOT}/ml/src/baseline.py"
 PREPARE_SCRIPT="${REPO_ROOT}/ml/src/prepare.py"
 SCORE_SCRIPT="${REPO_ROOT}/ml/src/score.py"
 EXPLAIN_SCRIPT="${REPO_ROOT}/ml/src/explain.py"
+INDEX_SCRIPT="${REPO_ROOT}/ml/src/index_detections.py"
 
 
 for script in \
@@ -258,7 +273,8 @@ for script in \
     "${BASELINE_SCRIPT}" \
     "${PREPARE_SCRIPT}" \
     "${SCORE_SCRIPT}" \
-    "${EXPLAIN_SCRIPT}"
+    "${EXPLAIN_SCRIPT}" \
+    "${INDEX_SCRIPT}"
 do
     [[ -f "${script}" ]] || \
         die "Missing ${script}"
@@ -369,6 +385,7 @@ echo "Window:       ${WINDOW_MINUTES} minutes"
 echo "Model dir:    ${MODEL_DIR}"
 echo "Baseline:     ${BASELINE_FILE}"
 echo "Top features: ${TOP_K}"
+echo "Data stream:  ${DATA_STREAM}"
 echo "Output dir:   ${OUTPUT_DIR}"
 
 
@@ -378,7 +395,7 @@ fi
 
 
 echo
-echo "[1/6] Extracting telemetry..."
+echo "[1/7] Extracting telemetry..."
 
 python3 "${EXTRACT_SCRIPT}" \
     --start "${START}" \
@@ -387,14 +404,14 @@ python3 "${EXTRACT_SCRIPT}" \
 
 
 echo
-echo "[2/6] Generating host-window features..."
+echo "[2/7] Generating host-window features..."
 
 python3 "${FEATURE_SCRIPT}" \
     "${FEATURE_ARGS[@]}"
 
 
 echo
-echo "[3/6] Filtering observed windows..."
+echo "[3/7] Filtering observed windows..."
 
 python3 "${BASELINE_SCRIPT}" \
     --input "${FEATURE_FILE}" \
@@ -403,7 +420,7 @@ python3 "${BASELINE_SCRIPT}" \
 
 
 echo
-echo "[4/6] Preparing model features..."
+echo "[4/7] Preparing model features..."
 
 python3 "${PREPARE_SCRIPT}" \
     --input "${ELIGIBLE_FILE}" \
@@ -412,7 +429,7 @@ python3 "${PREPARE_SCRIPT}" \
 
 
 echo
-echo "[5/6] Scoring anomalies..."
+echo "[5/7] Scoring anomalies..."
 
 python3 "${SCORE_SCRIPT}" \
     --input "${PREPARED_FILE}" \
@@ -422,7 +439,7 @@ python3 "${SCORE_SCRIPT}" \
 
 
 echo
-echo "[6/6] Explaining anomalies..."
+echo "[6/7] Explaining anomalies..."
 
 python3 "${EXPLAIN_SCRIPT}" \
     --baseline "${BASELINE_FILE}" \
@@ -433,6 +450,17 @@ python3 "${EXPLAIN_SCRIPT}" \
     --host "${HOST}" \
     --top-k "${TOP_K}" \
     --anomalies-only
+
+
+echo
+echo "[7/7] Indexing detections..."
+
+python3 "${INDEX_SCRIPT}" \
+    --scores "${SCORE_FILE}" \
+    --explanations "${EXPLANATION_FILE}" \
+    --model-dir "${MODEL_DIR}" \
+    --host "${HOST}" \
+    --data-stream "${DATA_STREAM}"
 
 
 echo
@@ -456,4 +484,7 @@ echo "  ${SCORE_FILE}"
 echo
 echo "Anomaly explanations:"
 echo "  ${EXPLANATION_FILE}"
+echo
+echo "Elasticsearch data stream:"
+echo "  ${DATA_STREAM}"
 echo
