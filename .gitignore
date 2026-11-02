@@ -114,3 +114,6 @@ ml/models/*
 
 # Local anomaly scoring outputs
 sample-data/scores/
+
+# Local anomaly explanations
+sample-data/explanations/
