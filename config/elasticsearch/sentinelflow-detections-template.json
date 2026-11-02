@@ -1,0 +1,132 @@
+{
+  "index_patterns": [
+    "sentinelflow-detections"
+  ],
+  "data_stream": {},
+  "priority": 500,
+  "template": {
+    "lifecycle": {
+      "data_retention": "30d"
+    },
+    "mappings": {
+      "dynamic": true,
+      "properties": {
+        "@timestamp": {
+          "type": "date"
+        },
+        "message": {
+          "type": "text"
+        },
+        "event": {
+          "properties": {
+            "kind": {
+              "type": "keyword"
+            },
+            "category": {
+              "type": "keyword"
+            },
+            "type": {
+              "type": "keyword"
+            },
+            "module": {
+              "type": "keyword"
+            },
+            "dataset": {
+              "type": "keyword"
+            },
+            "severity": {
+              "type": "long"
+            }
+          }
+        },
+        "host": {
+          "properties": {
+            "ip": {
+              "type": "ip"
+            }
+          }
+        },
+        "sentinelflow": {
+          "properties": {
+            "window_start": {
+              "type": "date"
+            },
+            "window_end": {
+              "type": "date"
+            },
+            "decision_score": {
+              "type": "double"
+            },
+            "anomaly_score": {
+              "type": "double"
+            },
+            "prediction": {
+              "type": "integer"
+            },
+            "is_anomaly": {
+              "type": "boolean"
+            },
+            "model": {
+              "properties": {
+                "type": {
+                  "type": "keyword"
+                },
+                "training_rows": {
+                  "type": "integer"
+                },
+                "selected_feature_count": {
+                  "type": "integer"
+                },
+                "n_estimators": {
+                  "type": "integer"
+                },
+                "random_state": {
+                  "type": "integer"
+                },
+                "created_at": {
+                  "type": "date"
+                }
+              }
+            },
+            "top_contributors": {
+              "type": "nested",
+              "properties": {
+                "feature": {
+                  "type": "keyword"
+                },
+                "raw_value": {
+                  "type": "double"
+                },
+                "model_value": {
+                  "type": "double"
+                },
+                "baseline_model_median": {
+                  "type": "double"
+                },
+                "direction": {
+                  "type": "keyword"
+                },
+                "deviation_method": {
+                  "type": "keyword"
+                },
+                "robust_deviation": {
+                  "type": "double"
+                },
+                "constant_baseline": {
+                  "type": "boolean"
+                },
+                "changed_from_constant": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "_meta": {
+    "description": "SentinelFlow behavioural anomaly detections",
+    "managed_by": "SentinelFlow"
+  }
+}
