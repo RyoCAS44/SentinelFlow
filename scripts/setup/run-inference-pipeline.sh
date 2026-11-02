@@ -5,14 +5,18 @@ set -euo pipefail
 
 DEFAULT_NETWORK="192.168.50.0/24"
 DEFAULT_WINDOW_MINUTES="5"
+DEFAULT_TOP_K="5"
 
 START=""
 END=""
 HOST=""
 MODEL_DIR=""
+BASELINE_FILE=""
 OUTPUT_DIR=""
+
 NETWORK="${DEFAULT_NETWORK}"
 WINDOW_MINUTES="${DEFAULT_WINDOW_MINUTES}"
+TOP_K="${DEFAULT_TOP_K}"
 
 EXCLUDED_IPS=()
 
@@ -25,6 +29,7 @@ Usage:
     --end <ISO8601> \
     --host <IP> \
     --model-dir <directory> \
+    --baseline <prepared-baseline.csv> \
     [options]
 
 Required arguments:
@@ -40,6 +45,10 @@ Required arguments:
   --model-dir <directory>
       Directory containing the trained host model.
 
+  --baseline <file>
+      Prepared baseline CSV used to explain
+      anomalous feature deviations.
+
 Options:
   --network <CIDR>
       Monitored network.
@@ -52,6 +61,11 @@ Options:
   --exclude-ip <IP>
       IP to exclude from feature generation.
       May be specified multiple times.
+
+  --top-k <number>
+      Number of contributing features included
+      in each anomaly explanation.
+      Default: 5
 
   --output-dir <directory>
       Base directory for generated inference data.
@@ -73,6 +87,7 @@ Example:
     --end 2026-10-24T14:25:00Z \
     --host 192.168.50.11 \
     --model-dir ml/models/192.168.50.11 \
+    --baseline sample-data/prepared/192.168.50.11.csv \
     --exclude-ip 192.168.50.200
 EOF
 }
@@ -87,49 +102,84 @@ die() {
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --start)
-            [[ $# -ge 2 ]] || die "--start requires a value"
+            [[ $# -ge 2 ]] || \
+                die "--start requires a value"
+
             START="$2"
             shift 2
             ;;
 
         --end)
-            [[ $# -ge 2 ]] || die "--end requires a value"
+            [[ $# -ge 2 ]] || \
+                die "--end requires a value"
+
             END="$2"
             shift 2
             ;;
 
         --host)
-            [[ $# -ge 2 ]] || die "--host requires a value"
+            [[ $# -ge 2 ]] || \
+                die "--host requires a value"
+
             HOST="$2"
             shift 2
             ;;
 
         --model-dir)
-            [[ $# -ge 2 ]] || die "--model-dir requires a value"
+            [[ $# -ge 2 ]] || \
+                die "--model-dir requires a value"
+
             MODEL_DIR="$2"
             shift 2
             ;;
 
+        --baseline)
+            [[ $# -ge 2 ]] || \
+                die "--baseline requires a value"
+
+            BASELINE_FILE="$2"
+            shift 2
+            ;;
+
         --network)
-            [[ $# -ge 2 ]] || die "--network requires a value"
+            [[ $# -ge 2 ]] || \
+                die "--network requires a value"
+
             NETWORK="$2"
             shift 2
             ;;
 
         --window-minutes)
-            [[ $# -ge 2 ]] || die "--window-minutes requires a value"
+            [[ $# -ge 2 ]] || \
+                die "--window-minutes requires a value"
+
             WINDOW_MINUTES="$2"
             shift 2
             ;;
 
         --exclude-ip)
-            [[ $# -ge 2 ]] || die "--exclude-ip requires a value"
-            EXCLUDED_IPS+=("$2")
+            [[ $# -ge 2 ]] || \
+                die "--exclude-ip requires a value"
+
+            EXCLUDED_IPS+=(
+                "$2"
+            )
+
+            shift 2
+            ;;
+
+        --top-k)
+            [[ $# -ge 2 ]] || \
+                die "--top-k requires a value"
+
+            TOP_K="$2"
             shift 2
             ;;
 
         --output-dir)
-            [[ $# -ge 2 ]] || die "--output-dir requires a value"
+            [[ $# -ge 2 ]] || \
+                die "--output-dir requires a value"
+
             OUTPUT_DIR="$2"
             shift 2
             ;;
@@ -146,10 +196,21 @@ while [[ $# -gt 0 ]]; do
 done
 
 
-[[ -n "${START}" ]] || die "--start is required"
-[[ -n "${END}" ]] || die "--end is required"
-[[ -n "${HOST}" ]] || die "--host is required"
-[[ -n "${MODEL_DIR}" ]] || die "--model-dir is required"
+[[ -n "${START}" ]] || \
+    die "--start is required"
+
+[[ -n "${END}" ]] || \
+    die "--end is required"
+
+[[ -n "${HOST}" ]] || \
+    die "--host is required"
+
+[[ -n "${MODEL_DIR}" ]] || \
+    die "--model-dir is required"
+
+[[ -n "${BASELINE_FILE}" ]] || \
+    die "--baseline is required"
+
 
 [[ -n "${SENTINELFLOW_ES_USERNAME:-}" ]] || \
     die "SENTINELFLOW_ES_USERNAME is not configured"
@@ -158,29 +219,68 @@ done
     die "SENTINELFLOW_ES_PASSWORD is not configured"
 
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd -- "${SCRIPT_DIR}/../.." && pwd)"
+if ! [[ "${WINDOW_MINUTES}" =~ ^[0-9]+$ ]] \
+    || [[ "${WINDOW_MINUTES}" -le 0 ]]; then
+
+    die "--window-minutes must be a positive integer"
+fi
+
+
+if ! [[ "${TOP_K}" =~ ^[0-9]+$ ]] \
+    || [[ "${TOP_K}" -le 0 ]]; then
+
+    die "--top-k must be a positive integer"
+fi
+
+
+SCRIPT_DIR="$(
+    cd -- "$(dirname -- "${BASH_SOURCE[0]}")" \
+    && pwd
+)"
+
+REPO_ROOT="$(
+    cd -- "${SCRIPT_DIR}/../.." \
+    && pwd
+)"
+
 
 EXTRACT_SCRIPT="${REPO_ROOT}/ml/src/extract.py"
 FEATURE_SCRIPT="${REPO_ROOT}/ml/src/features.py"
 BASELINE_SCRIPT="${REPO_ROOT}/ml/src/baseline.py"
 PREPARE_SCRIPT="${REPO_ROOT}/ml/src/prepare.py"
 SCORE_SCRIPT="${REPO_ROOT}/ml/src/score.py"
+EXPLAIN_SCRIPT="${REPO_ROOT}/ml/src/explain.py"
 
 
-[[ -f "${EXTRACT_SCRIPT}" ]] || die "Missing ${EXTRACT_SCRIPT}"
-[[ -f "${FEATURE_SCRIPT}" ]] || die "Missing ${FEATURE_SCRIPT}"
-[[ -f "${BASELINE_SCRIPT}" ]] || die "Missing ${BASELINE_SCRIPT}"
-[[ -f "${PREPARE_SCRIPT}" ]] || die "Missing ${PREPARE_SCRIPT}"
-[[ -f "${SCORE_SCRIPT}" ]] || die "Missing ${SCORE_SCRIPT}"
+for script in \
+    "${EXTRACT_SCRIPT}" \
+    "${FEATURE_SCRIPT}" \
+    "${BASELINE_SCRIPT}" \
+    "${PREPARE_SCRIPT}" \
+    "${SCORE_SCRIPT}" \
+    "${EXPLAIN_SCRIPT}"
+do
+    [[ -f "${script}" ]] || \
+        die "Missing ${script}"
+done
 
 
 if [[ "${MODEL_DIR}" != /* ]]; then
     MODEL_DIR="${REPO_ROOT}/${MODEL_DIR}"
 fi
 
+
+if [[ "${BASELINE_FILE}" != /* ]]; then
+    BASELINE_FILE="${REPO_ROOT}/${BASELINE_FILE}"
+fi
+
+
 [[ -d "${MODEL_DIR}" ]] || \
     die "Model directory does not exist: ${MODEL_DIR}"
+
+
+[[ -f "${BASELINE_FILE}" ]] || \
+    die "Baseline file does not exist: ${BASELINE_FILE}"
 
 
 if [[ -z "${OUTPUT_DIR}" ]]; then
@@ -192,12 +292,15 @@ RAW_DIR="${OUTPUT_DIR}/raw"
 PROCESSED_DIR="${OUTPUT_DIR}/processed"
 PREPARED_DIR="${OUTPUT_DIR}/prepared"
 SCORES_DIR="${OUTPUT_DIR}/scores"
+EXPLANATIONS_DIR="${OUTPUT_DIR}/explanations"
+
 
 mkdir -p \
     "${RAW_DIR}" \
     "${PROCESSED_DIR}" \
     "${PREPARED_DIR}" \
-    "${SCORES_DIR}"
+    "${SCORES_DIR}" \
+    "${EXPLANATIONS_DIR}"
 
 
 SAFE_START="$(
@@ -206,24 +309,34 @@ SAFE_START="$(
     tr -cd '[:alnum:]_.-'
 )"
 
+
 SAFE_END="$(
     printf '%s' "${END}" |
     tr ':+' '__' |
     tr -cd '[:alnum:]_.-'
 )"
 
+
 SAFE_HOST="$(
     printf '%s' "${HOST}" |
     tr ':.' '__'
 )"
 
+
 RUN_ID="${SAFE_HOST}-${SAFE_START}--${SAFE_END}"
 
+
 RAW_FILE="${RAW_DIR}/inference-${RUN_ID}.ndjson"
+
 FEATURE_FILE="${PROCESSED_DIR}/inference-features-${RUN_ID}.csv"
+
 ELIGIBLE_FILE="${PROCESSED_DIR}/inference-eligible-${RUN_ID}.csv"
+
 PREPARED_FILE="${PREPARED_DIR}/inference-${RUN_ID}.csv"
+
 SCORE_FILE="${SCORES_DIR}/inference-${RUN_ID}.csv"
+
+EXPLANATION_FILE="${EXPLANATIONS_DIR}/inference-${RUN_ID}.jsonl"
 
 
 FEATURE_ARGS=(
@@ -236,6 +349,7 @@ FEATURE_ARGS=(
     --host "${HOST}"
 )
 
+
 for ip in "${EXCLUDED_IPS[@]}"; do
     FEATURE_ARGS+=(
         --exclude-ip "${ip}"
@@ -247,22 +361,24 @@ echo
 echo "SentinelFlow inference pipeline"
 echo "==============================="
 echo
-echo "Start:       ${START}"
-echo "End:         ${END}"
-echo "Host:        ${HOST}"
-echo "Network:     ${NETWORK}"
-echo "Window:      ${WINDOW_MINUTES} minutes"
-echo "Model dir:   ${MODEL_DIR}"
-echo "Output dir:  ${OUTPUT_DIR}"
+echo "Start:        ${START}"
+echo "End:          ${END}"
+echo "Host:         ${HOST}"
+echo "Network:      ${NETWORK}"
+echo "Window:       ${WINDOW_MINUTES} minutes"
+echo "Model dir:    ${MODEL_DIR}"
+echo "Baseline:     ${BASELINE_FILE}"
+echo "Top features: ${TOP_K}"
+echo "Output dir:   ${OUTPUT_DIR}"
+
 
 if [[ ${#EXCLUDED_IPS[@]} -gt 0 ]]; then
     echo "Excluded IPs: ${EXCLUDED_IPS[*]}"
 fi
 
+
 echo
-
-
-echo "[1/5] Extracting telemetry..."
+echo "[1/6] Extracting telemetry..."
 
 python3 "${EXTRACT_SCRIPT}" \
     --start "${START}" \
@@ -271,14 +387,14 @@ python3 "${EXTRACT_SCRIPT}" \
 
 
 echo
-echo "[2/5] Generating host-window features..."
+echo "[2/6] Generating host-window features..."
 
 python3 "${FEATURE_SCRIPT}" \
     "${FEATURE_ARGS[@]}"
 
 
 echo
-echo "[3/5] Filtering observed windows..."
+echo "[3/6] Filtering observed windows..."
 
 python3 "${BASELINE_SCRIPT}" \
     --input "${FEATURE_FILE}" \
@@ -287,7 +403,7 @@ python3 "${BASELINE_SCRIPT}" \
 
 
 echo
-echo "[4/5] Preparing model features..."
+echo "[4/6] Preparing model features..."
 
 python3 "${PREPARE_SCRIPT}" \
     --input "${ELIGIBLE_FILE}" \
@@ -296,13 +412,27 @@ python3 "${PREPARE_SCRIPT}" \
 
 
 echo
-echo "[5/5] Scoring anomalies..."
+echo "[5/6] Scoring anomalies..."
 
 python3 "${SCORE_SCRIPT}" \
     --input "${PREPARED_FILE}" \
     --model-dir "${MODEL_DIR}" \
     --output "${SCORE_FILE}" \
     --host "${HOST}"
+
+
+echo
+echo "[6/6] Explaining anomalies..."
+
+python3 "${EXPLAIN_SCRIPT}" \
+    --baseline "${BASELINE_FILE}" \
+    --input "${PREPARED_FILE}" \
+    --raw-input "${FEATURE_FILE}" \
+    --scores "${SCORE_FILE}" \
+    --output "${EXPLANATION_FILE}" \
+    --host "${HOST}" \
+    --top-k "${TOP_K}" \
+    --anomalies-only
 
 
 echo
@@ -323,4 +453,7 @@ echo "  ${PREPARED_FILE}"
 echo
 echo "Anomaly scores:"
 echo "  ${SCORE_FILE}"
+echo
+echo "Anomaly explanations:"
+echo "  ${EXPLANATION_FILE}"
 echo
