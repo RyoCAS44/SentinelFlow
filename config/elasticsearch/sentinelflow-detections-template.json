@@ -88,6 +88,37 @@
                 }
               }
             },
+            "top_contributor": {
+              "properties": {
+                "feature": {
+                  "type": "keyword"
+                },
+                "raw_value": {
+                  "type": "double"
+                },
+                "model_value": {
+                  "type": "double"
+                },
+                "baseline_model_median": {
+                  "type": "double"
+                },
+                "direction": {
+                  "type": "keyword"
+                },
+                "deviation_method": {
+                  "type": "keyword"
+                },
+                "robust_deviation": {
+                  "type": "double"
+                },
+                "constant_baseline": {
+                  "type": "boolean"
+                },
+                "changed_from_constant": {
+                  "type": "boolean"
+                }
+              }
+            },
             "top_contributors": {
               "type": "nested",
               "properties": {

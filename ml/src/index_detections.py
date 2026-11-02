@@ -207,9 +207,7 @@ def load_scores(
                     "anomaly_score": (
                         anomaly_score
                     ),
-                    "prediction": (
-                        prediction
-                    ),
+                    "prediction": prediction,
                     "is_anomaly": True,
                 }
             )
@@ -395,6 +393,67 @@ def build_document(
         )
     ]
 
+    top_contributor = (
+        contributors[0]
+        if contributors
+        else None
+    )
+
+    sentinelflow_document = {
+        "window_start": score[
+            "window_start"
+        ],
+        "window_end": score[
+            "window_end"
+        ],
+        "decision_score": score[
+            "decision_score"
+        ],
+        "anomaly_score": score[
+            "anomaly_score"
+        ],
+        "prediction": score[
+            "prediction"
+        ],
+        "is_anomaly": True,
+        "model": {
+            "type": model_type,
+            "training_rows": (
+                model_metadata.get(
+                    "training_rows"
+                )
+            ),
+            "selected_feature_count": (
+                model_metadata.get(
+                    "selected_feature_count"
+                )
+            ),
+            "n_estimators": (
+                model_metadata.get(
+                    "n_estimators"
+                )
+            ),
+            "random_state": (
+                model_metadata.get(
+                    "random_state"
+                )
+            ),
+            "created_at": (
+                model_metadata.get(
+                    "created_at"
+                )
+            ),
+        },
+        "top_contributors": (
+            contributors
+        ),
+    }
+
+    if top_contributor is not None:
+        sentinelflow_document[
+            "top_contributor"
+        ] = top_contributor
+
     document = {
         "@timestamp": score[
             "window_start"
@@ -426,55 +485,9 @@ def build_document(
                 host
             ]
         },
-        "sentinelflow": {
-            "window_start": score[
-                "window_start"
-            ],
-            "window_end": score[
-                "window_end"
-            ],
-            "decision_score": score[
-                "decision_score"
-            ],
-            "anomaly_score": score[
-                "anomaly_score"
-            ],
-            "prediction": score[
-                "prediction"
-            ],
-            "is_anomaly": True,
-            "model": {
-                "type": model_type,
-                "training_rows": (
-                    model_metadata.get(
-                        "training_rows"
-                    )
-                ),
-                "selected_feature_count": (
-                    model_metadata.get(
-                        "selected_feature_count"
-                    )
-                ),
-                "n_estimators": (
-                    model_metadata.get(
-                        "n_estimators"
-                    )
-                ),
-                "random_state": (
-                    model_metadata.get(
-                        "random_state"
-                    )
-                ),
-                "created_at": (
-                    model_metadata.get(
-                        "created_at"
-                    )
-                ),
-            },
-            "top_contributors": (
-                contributors
-            ),
-        },
+        "sentinelflow": (
+            sentinelflow_document
+        ),
     }
 
     document_id = deterministic_id(
@@ -587,15 +600,11 @@ def create_ssl_context(
     ca_cert,
 ):
     if ca_cert:
-        return (
-            ssl.create_default_context(
-                cafile=ca_cert
-            )
+        return ssl.create_default_context(
+            cafile=ca_cert
         )
 
-    return (
-        ssl.create_default_context()
-    )
+    return ssl.create_default_context()
 
 
 def bulk_request(
@@ -854,7 +863,7 @@ def main():
     )
 
     print(
-        f"Already indexed: "
+        "Already indexed: "
         f"{duplicates}"
     )
 
