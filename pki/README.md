@@ -13,5 +13,7 @@ Ryo Root CA
 Private keys, issued certificates, keystores and production PKI material
 are intentionally excluded from this repository.
 
-The deployment documentation describes how to generate local certificates
-before starting the stack.
+Certificate generation and Elastic keystore provisioning are not automated in
+this preview. Operators must provision certificates and credentials appropriate
+for their deployment before starting the stack; the Compose bind mounts list
+the required local files. A complete clean-install PKI procedure is still pending.
