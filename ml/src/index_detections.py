@@ -10,18 +10,31 @@ import ssl
 import sys
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 
 DEFAULT_ELASTICSEARCH_URL = "https://localhost:9200"
-DEFAULT_DATA_STREAM = "sentinelflow-detections"
+DEFAULT_DATA_STREAM = "sentinelflow-alerts"
+
+
+def canonical_timestamp(value):
+    timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+        raise ValueError("Timestamp must include a timezone")
+    return timestamp.astimezone(timezone.utc).isoformat(timespec="microseconds")
+
+
+def monthly_index(prefix, window_start):
+    timestamp = datetime.fromisoformat(canonical_timestamp(window_start))
+    return f"{prefix}-{timestamp:%Y.%m}"
 
 
 def parse_args():
     parser = argparse.ArgumentParser(
         description=(
             "Index SentinelFlow anomaly detections "
-            "into an Elasticsearch data stream."
+            "into monthly Elasticsearch indices."
         )
     )
 
@@ -56,7 +69,7 @@ def parse_args():
         "--data-stream",
         default=DEFAULT_DATA_STREAM,
         help=(
-            "Destination Elasticsearch data stream. "
+            "Destination monthly index prefix. "
             f"Default: {DEFAULT_DATA_STREAM}"
         ),
     )
@@ -295,8 +308,8 @@ def deterministic_id(
     value = "|".join(
         [
             host,
-            window_start,
-            window_end,
+            canonical_timestamp(window_start),
+            canonical_timestamp(window_end),
             model_type,
         ]
     )
@@ -383,6 +396,11 @@ def build_document(
         "unknown",
     )
 
+    created_at = model_metadata.get("created_at")
+    if not created_at:
+        raise ValueError("Model metadata must include created_at")
+    model_version = canonical_timestamp(created_at)
+
     contributors = [
         clean_contributor(
             contributor
@@ -418,6 +436,7 @@ def build_document(
         "is_anomaly": True,
         "model": {
             "type": model_type,
+            "version": model_version,
             "training_rows": (
                 model_metadata.get(
                     "training_rows"
@@ -498,7 +517,7 @@ def build_document(
         score[
             "window_end"
         ],
-        model_type,
+        model_type + "|" + model_version,
     )
 
     return (
@@ -550,7 +569,7 @@ def build_bulk_payload(
 
         action = {
             "create": {
-                "_index": data_stream,
+                "_index": monthly_index(data_stream, score["window_start"]),
                 "_id": document_id,
             }
         }
@@ -617,8 +636,6 @@ def bulk_request(
 ):
     url = (
         elasticsearch_url.rstrip("/")
-        + "/"
-        + data_stream
         + "/_bulk"
     )
 
@@ -841,6 +858,9 @@ def main():
         ssl_context,
     )
 
+    if len(response.get("items", [])) != document_count:
+        raise RuntimeError("Bulk response item count does not match the request")
+
     (
         created,
         duplicates,
@@ -872,7 +892,7 @@ def main():
     )
 
     print(
-        "Data stream: "
+        "Index prefix: "
         f"{args.data_stream}"
     )
 

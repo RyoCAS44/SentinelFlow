@@ -104,11 +104,14 @@ Host:   192.168.50.11
 Window: 12:00-12:05 UTC
 ```
 
-The monitored network can be changed with:
+Specify the monitored network for your deployment with:
 
 ```text
---network
+--network 192.168.50.0/24
 ```
+
+The address above is an example; use the destination network. The network is
+required by the pipeline and the feature-generation command.
 
 Hosts can also be selected explicitly using:
 
@@ -399,6 +402,7 @@ The complete pipeline can be executed with:
 ./scripts/setup/run-baseline-pipeline.sh \
   --start 2026-10-20T10:00:00Z \
   --end 2026-10-20T12:00:00Z \
+  --network 192.168.50.0/24 \
   --exclude-ip 192.168.50.200
 ```
 

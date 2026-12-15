@@ -7,7 +7,6 @@ import json
 from datetime import datetime, timedelta
 
 
-DEFAULT_NETWORK = "192.168.50.0/24"
 WINDOW_MINUTES = 5
 
 FAILED_CONNECTION_STATES = {
@@ -61,8 +60,8 @@ def parse_args():
 
     parser.add_argument(
         "--network",
-        default=DEFAULT_NETWORK,
-        help=f"Monitored network. Default: {DEFAULT_NETWORK}",
+        required=True,
+        help="Monitored network in CIDR notation.",
     )
 
     parser.add_argument(

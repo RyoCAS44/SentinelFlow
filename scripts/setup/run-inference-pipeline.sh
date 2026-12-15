@@ -3,10 +3,9 @@
 set -euo pipefail
 
 
-DEFAULT_NETWORK="192.168.50.0/24"
 DEFAULT_WINDOW_MINUTES="5"
 DEFAULT_TOP_K="5"
-DEFAULT_DATA_STREAM="sentinelflow-detections"
+DEFAULT_DATA_STREAM="sentinelflow-alerts"
 
 START=""
 END=""
@@ -15,7 +14,7 @@ MODEL_DIR=""
 BASELINE_FILE=""
 OUTPUT_DIR=""
 
-NETWORK="${DEFAULT_NETWORK}"
+NETWORK=""
 WINDOW_MINUTES="${DEFAULT_WINDOW_MINUTES}"
 TOP_K="${DEFAULT_TOP_K}"
 DATA_STREAM="${DEFAULT_DATA_STREAM}"
@@ -29,6 +28,7 @@ Usage:
   run-inference-pipeline.sh \
     --start <ISO8601> \
     --end <ISO8601> \
+    --network <CIDR> \
     --host <IP> \
     --model-dir <directory> \
     --baseline <prepared-baseline.csv> \
@@ -41,6 +41,9 @@ Required arguments:
   --end <timestamp>
       Inference interval end in ISO 8601 format.
 
+  --network <CIDR>
+     Monitored network, for example 192.168.50.0/24.
+
   --host <IP>
       Host to score.
 
@@ -52,10 +55,6 @@ Required arguments:
       anomalous feature deviations.
 
 Options:
-  --network <CIDR>
-      Monitored network.
-      Default: 192.168.50.0/24
-
   --window-minutes <minutes>
       Feature window size.
       Default: 5
@@ -70,8 +69,8 @@ Options:
       Default: 5
 
   --data-stream <name>
-      Elasticsearch destination data stream.
-      Default: sentinelflow-detections
+      Prefix for monthly Elasticsearch indices.
+      Default: sentinelflow-alerts
 
   --output-dir <directory>
       Base directory for generated inference data.
@@ -87,10 +86,17 @@ Environment:
   SENTINELFLOW_ES_PASSWORD
       Elasticsearch runtime password.
 
+  SENTINELFLOW_ES_URL
+      Optional Elasticsearch URL (default: https://localhost:9200).
+
+  SENTINELFLOW_ES_CA
+      Optional CA certificate path for extraction and indexing.
+
 Example:
   ./scripts/setup/run-inference-pipeline.sh \
     --start 2026-10-24T13:30:00Z \
     --end 2026-10-24T14:25:00Z \
+    --network 192.168.50.0/24 \
     --host 192.168.50.11 \
     --model-dir ml/models/192.168.50.11 \
     --baseline sample-data/prepared/192.168.50.11.csv \
@@ -215,6 +221,9 @@ done
 
 [[ -n "${END}" ]] || \
     die "--end is required"
+
+[[ -n "${NETWORK}" ]] || \
+    die "--network is required; specify the monitored network in CIDR notation"
 
 [[ -n "${HOST}" ]] || \
     die "--host is required"
@@ -397,10 +406,23 @@ fi
 echo
 echo "[1/7] Extracting telemetry..."
 
+EXTRACT_CONNECTION_ARGS=()
+INDEX_CONNECTION_ARGS=()
+if [[ -n "${SENTINELFLOW_ES_URL:-}" ]]; then
+    EXTRACT_CONNECTION_ARGS+=(--es-url "${SENTINELFLOW_ES_URL}")
+    INDEX_CONNECTION_ARGS+=(--elasticsearch "${SENTINELFLOW_ES_URL}")
+fi
+if [[ -n "${SENTINELFLOW_ES_CA:-}" ]]; then
+    [[ -f "${SENTINELFLOW_ES_CA}" ]] || die "CA certificate not found: ${SENTINELFLOW_ES_CA}"
+    EXTRACT_CONNECTION_ARGS+=(--ca "${SENTINELFLOW_ES_CA}")
+    INDEX_CONNECTION_ARGS+=(--ca-cert "${SENTINELFLOW_ES_CA}")
+fi
+
 python3 "${EXTRACT_SCRIPT}" \
     --start "${START}" \
     --end "${END}" \
-    --output "${RAW_FILE}"
+    --output "${RAW_FILE}" \
+    "${EXTRACT_CONNECTION_ARGS[@]}"
 
 
 echo
@@ -460,7 +482,8 @@ python3 "${INDEX_SCRIPT}" \
     --explanations "${EXPLANATION_FILE}" \
     --model-dir "${MODEL_DIR}" \
     --host "${HOST}" \
-    --data-stream "${DATA_STREAM}"
+    --data-stream "${DATA_STREAM}" \
+    "${INDEX_CONNECTION_ARGS[@]}"
 
 
 echo
@@ -485,6 +508,6 @@ echo
 echo "Anomaly explanations:"
 echo "  ${EXPLANATION_FILE}"
 echo
-echo "Elasticsearch data stream:"
+echo "Elasticsearch index prefix:"
 echo "  ${DATA_STREAM}"
 echo

@@ -3,12 +3,11 @@
 set -euo pipefail
 
 
-DEFAULT_NETWORK="192.168.50.0/24"
 DEFAULT_WINDOW_MINUTES="5"
 
 START=""
 END=""
-NETWORK="${DEFAULT_NETWORK}"
+NETWORK=""
 WINDOW_MINUTES="${DEFAULT_WINDOW_MINUTES}"
 OUTPUT_DIR=""
 REQUIRE_SURICATA=0
@@ -23,6 +22,7 @@ Usage:
   run-baseline-pipeline.sh \
     --start <ISO8601> \
     --end <ISO8601> \
+    --network <CIDR> \
     [options]
 
 Required arguments:
@@ -34,11 +34,10 @@ Required arguments:
       Extraction end time in ISO 8601 format.
       Example: 2026-10-20T12:00:00Z
 
-Options:
   --network <CIDR>
-      Monitored network.
-      Default: 192.168.50.0/24
+      Monitored network, for example 192.168.50.0/24.
 
+Options:
   --window-minutes <minutes>
       Feature aggregation window.
       Default: 5
@@ -69,10 +68,17 @@ Environment:
   SENTINELFLOW_ES_PASSWORD
       Elasticsearch password.
 
+  SENTINELFLOW_ES_URL
+      Optional Elasticsearch URL (default: https://localhost:9200).
+
+  SENTINELFLOW_ES_CA
+      Optional CA certificate path for Elasticsearch.
+
 Example:
   ./scripts/setup/run-baseline-pipeline.sh \
     --start 2026-10-20T10:00:00Z \
     --end 2026-10-20T12:00:00Z \
+    --network 192.168.50.0/24 \
     --exclude-ip 192.168.50.200
 EOF
 }
@@ -147,6 +153,7 @@ done
 
 [[ -n "${START}" ]] || die "--start is required"
 [[ -n "${END}" ]] || die "--end is required"
+[[ -n "${NETWORK}" ]] || die "--network is required; specify the monitored network in CIDR notation"
 
 [[ -n "${SENTINELFLOW_ES_USERNAME:-}" ]] || \
     die "SENTINELFLOW_ES_USERNAME is not configured"
@@ -268,10 +275,20 @@ echo
 
 echo "[1/3] Extracting telemetry..."
 
+EXTRACT_CONNECTION_ARGS=()
+if [[ -n "${SENTINELFLOW_ES_URL:-}" ]]; then
+    EXTRACT_CONNECTION_ARGS+=(--es-url "${SENTINELFLOW_ES_URL}")
+fi
+if [[ -n "${SENTINELFLOW_ES_CA:-}" ]]; then
+    [[ -f "${SENTINELFLOW_ES_CA}" ]] || die "CA certificate not found: ${SENTINELFLOW_ES_CA}"
+    EXTRACT_CONNECTION_ARGS+=(--ca "${SENTINELFLOW_ES_CA}")
+fi
+
 python3 "${EXTRACT_SCRIPT}" \
     --start "${START}" \
     --end "${END}" \
-    --output "${RAW_FILE}"
+    --output "${RAW_FILE}" \
+    "${EXTRACT_CONNECTION_ARGS[@]}"
 
 
 echo
